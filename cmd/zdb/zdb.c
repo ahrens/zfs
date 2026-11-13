@@ -9833,6 +9833,16 @@ zdb_decompress_block(abd_t *pabd, void *buf, void *lbuf, uint64_t lsize,
 }
 
 /*
+ * zio_vdev_child_io() doesn't propagate the child's error to its parent;
+ * the done callback has to collect it.
+ */
+static void
+zdb_read_block_child_done(zio_t *zio)
+{
+	*(int *)zio->io_private = zio->io_error;
+}
+
+/*
  * Read a block from a pool and print it out.  The syntax of the
  * block descriptor is:
  *
@@ -9866,7 +9876,7 @@ zdb_read_block(char *thing, spa_t *spa)
 	void *lbuf, *buf;
 	char *s, *p, *dup, *flagstr, *sizes, *tmp = NULL;
 	const char *vdev, *errmsg = NULL;
-	int i, len, error;
+	int i, len, error, child_error = 0;
 	boolean_t borrowed = B_FALSE, found = B_FALSE;
 
 	dup = strdup(thing);
@@ -9994,11 +10004,13 @@ zdb_read_block(char *thing, spa_t *spa)
 		zio_nowait(zio_vdev_child_io(zio, bp, vd, offset, pabd,
 		    psize, ZIO_TYPE_READ, ZIO_PRIORITY_SYNC_READ,
 		    ZIO_FLAG_DONT_PROPAGATE | ZIO_FLAG_DONT_RETRY |
-		    ZIO_FLAG_CANFAIL | ZIO_FLAG_RAW | ZIO_FLAG_OPTIONAL,
-		    NULL, NULL));
+		    ZIO_FLAG_CANFAIL | ZIO_FLAG_RAW,
+		    zdb_read_block_child_done, &child_error));
 	}
 
 	error = zio_wait(zio);
+	if (error == 0)
+		error = child_error;
 	spa_config_exit(spa, SCL_STATE, FTAG);
 
 	if (error) {
