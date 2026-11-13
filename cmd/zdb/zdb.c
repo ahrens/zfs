@@ -11391,8 +11391,10 @@ retry_lookup:
 	 * Set the pool failure mode to panic in order to prevent the pool
 	 * from suspending.  A suspended I/O will have no way to resume and
 	 * can prevent the zdb(8) command from terminating as expected.
+	 * Leave a pool with missing top-level vdevs at the "continue" that
+	 * spa_load() forced, so reads of those vdevs fail with ENXIO.
 	 */
-	if (spa != NULL)
+	if (spa != NULL && spa->spa_missing_tvds == 0)
 		spa->spa_failmode = ZIO_FAILURE_MODE_PANIC;
 
 	argv++;
